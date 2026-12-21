@@ -52,6 +52,7 @@
       <svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle id="ring" cx="50" cy="50" r="47" pathLength="100"/></svg>
       <button id="new" data-icon="plus"><span id="newLabel">Novo e-mail</span></button>
     </div>
+    <nav id="folders" aria-label="Pastas"></nav>
     <h2>Meus e-mails</h2>
     <ul id="accounts"></ul>
   </aside>
@@ -59,9 +60,6 @@
     <p id="notice" role="status" hidden></p>
     <div id="view"></div>
   </main>
-</div>
-</div>
-<footer><a href="https://www.guerrillamail.com" target="_blank" rel="noopener noreferrer">Serviço de e-mail: Guerrilla Mail</a></footer>
 <div id="modal" class="backdrop" hidden>
   <div class="panel" role="dialog" aria-modal="true" aria-labelledby="mSubject">
     <div class="row">
@@ -69,9 +67,13 @@
       <button id="mClose" class="icon-btn" aria-label="Fechar" data-icon="x"></button>
     </div>
     <div id="mBody"></div>
-    <button id="mDelete" class="danger" data-icon="trash">Excluir mensagem</button>
+    <div class="row"><button id="mSpam"></button><button id="mDelete" class="danger" data-icon="trash">Excluir mensagem</button></div>
   </div>
 </div>
+  <div class="nomail muted" data-icon="mail">Selecione uma mensagem para ler</div>
+</div>
+</div>
+<footer><a href="https://www.guerrillamail.com" target="_blank" rel="noopener noreferrer">Serviço de e-mail: Guerrilla Mail</a></footer>
 <script src="app.js"></script>
 </body>
 </html>

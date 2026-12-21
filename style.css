@@ -91,3 +91,29 @@ h1{font:700 clamp(32px,5.5vw,54px)/1.1 Georgia,serif;text-wrap:balance}
 .message:hover,.account:hover{transform:translateX(3px)}
 @media (max-width:700px){.hero{grid-template-columns:1fr;padding:40px 0}.cards{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none}.cta,.message,.account,.reveal{transition:none!important;animation:none!important}.demo div,.hero>div:first-child{animation:none!important}}
+
+/* ---------- cliente de e-mail em três painéis ---------- */
+#app .layout{grid-template-columns:240px minmax(0,1fr)}
+#folders{display:flex;flex-direction:column;gap:2px}
+.folder{justify-content:flex-start;background:none;border-color:transparent;border-radius:999px}
+.folder.active{background:var(--bg);border-color:var(--border);color:var(--accent);font-weight:600}
+.count{margin-left:auto;background:var(--accent);color:var(--on-accent);border-radius:999px;padding:0 8px;font-size:12px}
+.create{width:112px;height:112px}
+input[type=search],select{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:999px;padding:8px 14px}
+input[type=search]{width:100%;margin:8px 0}
+main .message{grid-template-columns:40px minmax(0,1fr) auto;column-gap:12px;background:none;border:0;border-bottom:1px solid var(--border);border-radius:0;margin:0;padding:12px 4px}
+.message:hover{background:var(--card)}
+.message .avatar{grid-row:span 3;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font-weight:700}
+.message strong,.message .intro{grid-column:2/4}
+.message .who,.message strong,.message .intro{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.message.unread .who,.message.unread strong{color:var(--accent);font-weight:700}
+.nomail{display:none}
+@media (min-width:1000px){
+  #app .layout{grid-template-columns:240px minmax(340px,420px) minmax(0,1fr);height:calc(100vh - 104px)}
+  #app aside,#app main{overflow:auto}
+  #app main{border-right:1px solid var(--border)}
+  #app #modal{position:static;background:none;padding:0;place-items:stretch;min-height:0}
+  #app .panel{width:100%;max-height:100%;min-height:0;border:0;border-radius:0;padding:24px;animation:fade .2s}
+  #modal[hidden]+.nomail{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+}
+@media (prefers-reduced-motion:reduce){#app .panel{animation:none}}

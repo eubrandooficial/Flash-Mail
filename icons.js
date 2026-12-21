@@ -14,6 +14,10 @@ if (window.top !== window.self) {
 })();
 
 const ICONS = {
+  inbox: 'M4 5h16l1 9v5H3v-5z M3 14h5l2 3h4l2-3h5',
+  shield: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z M12 8v5 M12 16v.5',
+  tag: 'M3 12V4h8l10 10-7 7z M7.5 8h.5',
+  key: 'M14 10a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M13 13l7 7 M17 17l2-2',
   bolt: 'M13 2 4 14h7l-1 8 10-13h-7z',
   copy: 'M9 9h11v11H9z M5 15H4V4h11v1',
   check: 'M4 12l5 5L20 6',

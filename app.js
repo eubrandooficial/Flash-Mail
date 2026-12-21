@@ -8,7 +8,7 @@ const COOLDOWN = 10 * 60 * 1000;
 
 // Credenciais NÃO ficam neste estado: são lidas do localStorage só na hora do uso.
 const state = { active: null, msgs: [], known: new Set(), read: new Set(), ctl: null, timer: 0,
-  busy: false, fails: 0, loading: false, creating: false, modalCtl: null, confirming: false };
+  busy: false, fails: 0, folder: 'inbox', query: '', loading: false, creating: false, modalCtl: null, confirming: false };
 const live = new Set(); // requisições em andamento
 
 const $ = id => document.getElementById(id);
@@ -95,7 +95,7 @@ async function authed(id, path, { method = 'GET', signal } = {}, retry = true) {
   let sid = acc.sid;
   if (!sid) { sid = await openBox(acc.user, signal); patch(id, { sid }); }
   const mail = decodeURIComponent(path.split('/')[2] || '');
-  const params = !mail ? { f: 'get_email_list', offset: 0 }
+  const params = !mail ? { f: 'check_email', seq: 0 }
     : method === 'DELETE' ? { f: 'del_email', 'email_ids[]': mail } : { f: 'fetch_email', email_id: mail };
   const data = await gm({ ...params, sid_token: sid }, signal);
   // Sessão vencida: a lista não vem ou vem de outra caixa. Abre de novo e repete uma vez.
@@ -106,6 +106,7 @@ async function authed(id, path, { method = 'GET', signal } = {}, retry = true) {
     patch(id, { sid: undefined });
     return authed(id, path, { method, signal }, false);
   }
+  if (data.sid_token && data.sid_token !== sid) patch(id, { sid: data.sid_token }); // o serviço pode trocar o token
   if (!mail) return data.list.map(convert);
   if (method === 'DELETE') return null;
   const body = String(data.mail_body);
@@ -198,11 +199,8 @@ async function poll() {
     state.loading = false;
     state.fails = 0;
     $('offline').hidden = true;
-    if ($('modal').hidden) renderList();
-    else { // com o modal aberto, só atualiza o aviso de novas
-      const n = state.msgs.filter(m => !state.known.has(m.id)).length;
-      if ($('badge')) $('badge').textContent = n ? `${n} nova(s)` : '';
-    }
+    renderList();
+    if ($('badge')) $('badge').textContent = 'Verificado às ' + new Date().toLocaleTimeString('pt-BR');
   } catch (e) {
     if (stale() || e.name === 'AbortError') return;
     if (getAccount(id)?.expired) return render();
@@ -250,7 +248,15 @@ function render() {
     } catch { notify('Não foi possível copiar. Selecione o endereço manualmente.'); }
   });
   const askDelete = btn('trash', 'Excluir', () => { state.confirming = true; render(); }, 'danger');
-  const parts = [el('div', { class: 'row' }, el('span', { class: 'grow address', text: acc.address }), copy, askDelete)];
+  const domain = el('select', { 'aria-label': 'Domínio do endereço' },
+    ...['sharklasers.com', 'guerrillamail.com', 'grr.la', 'pokemail.net', 'spam4.me'].map(d => el('option', { value: d, text: '@' + d })));
+  domain.value = acc.address.split('@')[1];
+  domain.onchange = () => { patch(acc.id, { address: acc.user + '@' + domain.value }); render(); };
+  const parts = [el('div', { class: 'row' }, el('span', { class: 'grow address', text: acc.address }), copy, askDelete),
+    el('label', { class: 'muted' }, 'O site recusou o endereço? Troque o domínio: ', domain)];
+  const search = el('input', { type: 'search', placeholder: 'Buscar mensagens', 'aria-label': 'Buscar mensagens' });
+  search.value = state.query;
+  search.oninput = () => { state.query = search.value; renderList(); };
 
   if (state.confirming) {
     parts.push(el('div', { class: 'box', role: 'alertdialog' },
@@ -270,7 +276,7 @@ function render() {
     checking.id = 'checking';
     checking.hidden = !state.busy;
     parts.push(el('div', { class: 'row' }, el('span', { id: 'badge', class: 'grow muted' }), checking,
-      btn('refresh', 'Atualizar', poll)), el('div', { id: 'list' }));
+      btn('refresh', 'Atualizar', poll)), search, el('div', { id: 'list' }));
   }
   $('view').replaceChildren(...parts);
   if (!acc.expired) renderList();
@@ -280,20 +286,53 @@ function render() {
 const date = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); };
 const sender = m => m.from?.name ? `${m.from.name} <${m.from.address}>` : m.from?.address || 'Remetente desconhecido';
 
+/* ---------- pastas e detector de spam ---------- */
+const FOLDERS = [['inbox', 'Entrada', 'inbox'], ['codes', 'Códigos', 'key'], ['promo', 'Promoções', 'tag'], ['spam', 'Spam', 'shield']];
+function senderRules() {
+  try { return JSON.parse(store.get('flashmail:senders')) || {}; } catch { return {}; }
+}
+// Regras simples sobre remetente, assunto e prévia. Podem errar; a escolha manual vence.
+function folderOf(m) {
+  const manual = senderRules()[m.from.address];
+  if (manual === 'spam') return 'spam';
+  const text = `${m.subject} ${m.intro}`.toLowerCase();
+  let score = 2 * (text.match(/ganhou|pr[eê]mio|sorteio|loteria|lottery|winner|you won|bitcoin|cripto|casino|aposta|viagra|empr[eé]stimo|heran[cç]a|renda extra|clique aqui|click here|act now|100% gr[aá]tis/g) || []).length;
+  if (/[!$]{2,}/.test(m.subject)) score += 2;
+  if (m.subject.length > 8 && /[A-Z]/.test(m.subject) && m.subject === m.subject.toUpperCase()) score += 2;
+  if (/\d{5,}@/.test(m.from.address)) score += 1;
+  if (!manual && score >= 4) return 'spam';
+  if (/c[oó]digo|\bcode\b|verif|confirm|ativ[ae]|\botp\b|senha|password/.test(text)) return 'codes';
+  if (/oferta|desconto|promo|newsletter|\bsale\b|\boff\b|cupom|unsubscribe|descadastr/.test(text)) return 'promo';
+  return 'inbox';
+}
+
+function renderFolders() {
+  $('folders').replaceChildren(...FOLDERS.map(([key, label, iconName]) => {
+    const unread = state.msgs.filter(m => folderOf(m) === key && !m.seen && !state.read.has(m.id)).length;
+    const b = btn(iconName, label, () => { state.folder = key; closeModal(); renderList(); }, key === state.folder ? 'folder active' : 'folder');
+    if (unread) b.append(el('span', { class: 'count', text: String(unread) }));
+    return b;
+  }));
+}
+
 function renderList() {
+  renderFolders();
   const list = $('list');
   if (!list) return;
-  if ($('badge')) $('badge').textContent = '';
   if (state.loading) return list.replaceChildren(dots());
-  if (!state.msgs.length) return list.replaceChildren(empty('Nenhum e-mail ainda', 'Compartilhe este endereço para começar a receber'));
+  const q = state.query.toLowerCase();
+  const shown = state.msgs.filter(m => folderOf(m) === state.folder && `${m.from.address} ${m.subject} ${m.intro}`.toLowerCase().includes(q));
+  if (!shown.length) return list.replaceChildren(empty('Nada por aqui', 'As mensagens desta pasta aparecem sozinhas'));
   const focused = [...list.children].indexOf(document.activeElement);
-  list.replaceChildren(...state.msgs.map(m => {
+  list.replaceChildren(...shown.map(m => {
     const cls = 'message' + (m.seen || state.read.has(m.id) ? '' : ' unread') + (state.known.has(m.id) ? '' : ' fresh');
     state.known.add(m.id);
     return el('button', { type: 'button', class: cls, onclick: () => openMessage(m) },
-      el('span', { class: 'muted', text: `${sender(m)}, ${date(m.createdAt)}` }),
+      el('span', { class: 'avatar', text: (m.from.address[0] || '?').toUpperCase() }),
+      el('span', { class: 'who', text: m.from.address }),
+      el('small', { class: 'muted', text: date(m.createdAt) }),
       el('strong', { text: m.subject || '(sem assunto)' }),
-      el('span', { class: 'muted', text: m.intro || '' }));
+      el('span', { class: 'muted intro', text: m.intro || '' }));
   }));
   list.children[focused]?.focus();
 }
@@ -389,6 +428,13 @@ async function openMessage(m) {
   $('mSubject').textContent = m.subject || '(sem assunto)';
   $('mMeta').textContent = `${sender(m)}, ${date(m.createdAt)}`;
   $('mBody').replaceChildren(dots());
+  const spamLabel = () => { $('mSpam').textContent = folderOf(m) === 'spam' ? 'Não é spam' : 'Marcar como spam'; };
+  spamLabel();
+  $('mSpam').onclick = () => {
+    store.set('flashmail:senders', JSON.stringify({ ...senderRules(), [m.from.address]: folderOf(m) === 'spam' ? 'inbox' : 'spam' }));
+    spamLabel();
+    renderList();
+  };
   $('mDelete').onclick = () => deleteMessage(id, m.id);
   $('modal').hidden = false;
   $('mClose').focus();
@@ -396,6 +442,7 @@ async function openMessage(m) {
     const full = await authed(id, '/messages/' + encodeURIComponent(m.id), { signal: ctl.signal });
     if (ctl !== state.modalCtl || id !== state.active) return;
     state.read.add(m.id);
+    renderList();
     renderBody(full, false);
     if (full.attachments?.length) {
       $('mBody').append(el('p', { class: 'muted', text: 'Anexos: ' + full.attachments.map(a => a.filename || 'sem nome').join(', ') }));
