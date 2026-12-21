@@ -1,15 +1,17 @@
 # Unknown Mail
 
-Interface de e-mail temporário (antes Flash Mail), em HTML, CSS e JS puros, sobre o serviço Guerrilla Mail. Sem servidor próprio.
+Interface moderna de e-mail temporário descartável construída com **HTML, CSS e JavaScript puros**, hospedável em qualquer servidor estático ou GitHub Pages.
 
-Não use para burlar banimentos, contornar bloqueios de sites ou criar contas em massa. Alguns sites não aceitam e-mails temporários; isso é uma regra deles e o Unknown Mail não tenta driblar.
+Integrado à infraestrutura pública **MailDrop GraphQL** com filtragem antispam Heluna.
 
-## Publicação
-Envie os arquivos para a raiz de um repositório público e ative o GitHub Pages (`main`, `/ (root)`).
+## Vantagens da Arquitetura
+- **Zero Backend / Serverless:** Roda 100% no navegador do usuário via CORS.
+- **Segurança com Alias:** Utiliza o mecanismo `altinbox` do MailDrop para gerar endereços com hash reverso, dificultando que terceiros descubram a caixa original.
+- **Anti-Rastreamento:** Bloqueio por padrão de imagens externas e pixels espiões.
+- **OLED Dark Mode & Tiffany Green:** Interface responsiva desenhada sob medida para celulares.
 
-## Limitações
-- Quem souber o endereço consegue ler a caixa (sem senha). Mensagens somem em cerca de 1 hora.
-- O intervalo de 10 minutos entre criações roda no navegador.
-- Não use para banco, governo, recuperação de conta ou 2FA.
-- Imagens externas ficam bloqueadas por padrão.
-- Dados da versão antiga (FlashMail) são migrados automaticamente.
+## Publicação no GitHub Pages
+1. Suba os arquivos para um repositório no GitHub.
+2. Acesse **Settings > Pages**.
+3. Selecione o branch `main` e a pasta `/ (root)`.
+4. Salve e acesse o site imediatamente.

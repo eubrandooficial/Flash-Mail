@@ -1,21 +1,16 @@
-// Carregado no <head>: protege contra frames e aplica o tema antes de a página aparecer.
-
-// A CSP em <meta> ignora frame-ancestors, então a proteção é feita aqui.
+// Previne execução em iframe e define o tema antes do render inicial da tela
 if (window.top !== window.self) {
   document.documentElement.hidden = true;
-  throw new Error('Unknown Mail não pode ser exibido em frame');
+  throw new Error('Unknown Mail não pode ser incorporado em frames.');
 }
 
 (function () {
   let saved = null;
-  try { saved = localStorage.getItem('voltz:theme') || localStorage.getItem('flashmail:theme'); } catch (e) { /* storage indisponível */ }
-  // Migra os nomes antigos dos temas.
-  if (saved === 'oled') saved = 'dark';
-  if (saved === 'papel') saved = 'light';
+  try { saved = localStorage.getItem('voltz:theme'); } catch { /* Storage restrito */ }
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;
   const root = document.documentElement;
   root.dataset.theme = saved === 'light' || saved === 'dark' ? saved : (dark ? 'dark' : 'light');
-  root.classList.add('js'); // libera as animações de entrada (sem JS, tudo fica visível)
+  root.classList.add('js');
 })();
 
 const ICONS = {
@@ -35,24 +30,28 @@ const ICONS = {
   mail: 'M3 5h18v14H3z M3 6l9 7 9-7',
   refresh: 'M20 11a8 8 0 0 0-14-4L4 9 M4 4v5h5 M4 13a8 8 0 0 0 14 4l2-2 M20 20v-5h-5',
   x: 'M6 6l12 12 M18 6 6 18',
-  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M12 7v5l3 2',
-  lock: 'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4',
   phone: 'M7 2h10v20H7z M11 18h2',
   userx: 'M15 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1 M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 8l4 4 M21 8l-4 4',
   arrow: 'M5 12h14 M13 6l6 6-6 6',
-  chevron: 'M6 9l6 6 6-6',
-  sparkle: 'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6 6l2.5 2.5 M15.5 15.5 18 18 M18 6l-2.5 2.5 M8.5 15.5 6 18'
+  chevron: 'M6 9l6 6 6-6'
 };
 
-// Monta o SVG com createElementNS (sem innerHTML).
 function icon(name) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  const attrs = { class: 'icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-    'stroke-width': '1.75', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' };
+  const attrs = {
+    class: 'icon',
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.8',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true'
+  };
   for (const k in attrs) svg.setAttribute(k, attrs[k]);
   const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', ICONS[name]);
+  path.setAttribute('d', ICONS[name] || '');
   svg.append(path);
   return svg;
 }
