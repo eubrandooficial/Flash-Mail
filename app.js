@@ -2,8 +2,8 @@
 // Nenhum console.* neste arquivo: assim senha, token e respostas nunca vazam.
 
 const API = 'https://api.guerrillamail.com/ajax.php';
-const K = { accounts: 'flashmail:accounts', active: 'flashmail:activeId', last: 'flashmail:lastCreation',
-  theme: 'flashmail:theme', forget: 'flashmail:forget' };
+const K = { accounts: 'voltz:accounts', active: 'voltz:activeId', last: 'voltz:lastCreation',
+  theme: 'voltz:theme', senders: 'voltz:senders' };
 const COOLDOWN = 10 * 60 * 1000;
 
 // Credenciais NÃO ficam neste estado: são lidas do localStorage só na hora do uso.
@@ -39,6 +39,15 @@ const store = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); } catch { notify('Não foi possível salvar neste navegador.'); } }
 };
+// Traz os dados da versão antiga (FlashMail) uma única vez, sem apagar nada.
+(function migrate() {
+  const pairs = [['flashmail:accounts', K.accounts], ['flashmail:activeId', K.active],
+    ['flashmail:lastCreation', K.last], ['flashmail:senders', K.senders]];
+  for (const [from, to] of pairs) {
+    const old = store.get(from);
+    if (old !== null && store.get(to) === null) store.set(to, old);
+  }
+})();
 function accounts() {
   try {
     const list = JSON.parse(store.get(K.accounts) || '[]');
@@ -131,8 +140,7 @@ function tick() {
   const label = rem ? `Aguarde ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : 'Novo e-mail';
   $('newLabel').textContent = state.creating ? 'Criando' : label;
   $('new').disabled = state.creating || rem > 0;
-  $('ring').style.strokeDashoffset = rem ? (rem / COOLDOWN) * 100 : 0;
-  $('ring').parentNode.style.visibility = rem ? 'visible' : 'hidden';
+  $('bar').style.transform = `scaleX(${rem ? rem / COOLDOWN : 0})`;
   const again = $('recreate');
   if (again) again.disabled = $('new').disabled;
 }
@@ -143,7 +151,7 @@ async function create() {
   tick();
   const run = async () => {
     if (remaining()) return; // outra aba criou enquanto esperávamos
-    const user = 'flash' + randomString(CHARS, 12); // longo, para ser difícil de adivinhar
+    const user = 'unk' + randomString(CHARS, 12); // longo, para ser difícil de adivinhar
     const sid = await openBox(user);
     store.set(K.last, String(Date.now())); // só depois do sucesso
     const others = accounts();
@@ -152,7 +160,7 @@ async function create() {
     if (others.length >= 5) notify('Você já tem mais de 5 endereços. Que tal remover os que não usa?');
   };
   try {
-    await (navigator.locks ? navigator.locks.request('flashmail-create', run) : run());
+    await (navigator.locks ? navigator.locks.request('unknown-create', run) : run());
   } catch (e) {
     notify(e.status === 429 ? 'Muitas tentativas. Aguarde um minuto e tente de novo.'
       : 'Não foi possível criar o e-mail agora. Tente novamente em instantes.');
@@ -235,7 +243,7 @@ function render() {
   renderSidebar();
   const acc = getAccount(state.active);
   if (!acc) {
-    $('view').replaceChildren(empty('Nenhum endereço ainda', 'Use o botão "Novo e-mail" para começar'));
+    $('view').replaceChildren(empty('Nenhum endereço ainda', 'Toque em "Novo e-mail" para gerar o primeiro'));
     return;
   }
   const copy = btn('copy', 'Copiar', async () => {
@@ -244,6 +252,7 @@ function render() {
       const mark = icon('check');
       mark.classList.add('swap', 'copied');
       copy.firstChild.replaceWith(mark);
+      notify('Endereço copiado.');
       setTimeout(() => copy.firstChild.replaceWith(icon('copy')), 1500);
     } catch { notify('Não foi possível copiar. Selecione o endereço manualmente.'); }
   });
@@ -253,7 +262,7 @@ function render() {
   domain.value = acc.address.split('@')[1];
   domain.onchange = () => { patch(acc.id, { address: acc.user + '@' + domain.value }); render(); };
   const parts = [el('div', { class: 'row' }, el('span', { class: 'grow address', text: acc.address }), copy, askDelete),
-    el('label', { class: 'muted' }, 'O site recusou o endereço? Troque o domínio: ', domain)];
+    el('label', { class: 'muted' }, 'Domínio do endereço: ', domain)];
   const search = el('input', { type: 'search', placeholder: 'Buscar mensagens', 'aria-label': 'Buscar mensagens' });
   search.value = state.query;
   search.oninput = () => { state.query = search.value; renderList(); };
@@ -289,7 +298,7 @@ const sender = m => m.from?.name ? `${m.from.name} <${m.from.address}>` : m.from
 /* ---------- pastas e detector de spam ---------- */
 const FOLDERS = [['inbox', 'Entrada', 'inbox'], ['codes', 'Códigos', 'key'], ['promo', 'Promoções', 'tag'], ['spam', 'Spam', 'shield']];
 function senderRules() {
-  try { return JSON.parse(store.get('flashmail:senders')) || {}; } catch { return {}; }
+  try { return JSON.parse(store.get(K.senders)) || {}; } catch { return {}; }
 }
 // Regras simples sobre remetente, assunto e prévia. Podem errar; a escolha manual vence.
 function folderOf(m) {
@@ -324,15 +333,19 @@ function renderList() {
   const shown = state.msgs.filter(m => folderOf(m) === state.folder && `${m.from.address} ${m.subject} ${m.intro}`.toLowerCase().includes(q));
   if (!shown.length) return list.replaceChildren(empty('Nada por aqui', 'As mensagens desta pasta aparecem sozinhas'));
   const focused = [...list.children].indexOf(document.activeElement);
+  let enter = 0;
   list.replaceChildren(...shown.map(m => {
-    const cls = 'message' + (m.seen || state.read.has(m.id) ? '' : ' unread') + (state.known.has(m.id) ? '' : ' fresh');
+    const isNew = !state.known.has(m.id);
+    const cls = 'message' + (m.seen || state.read.has(m.id) ? '' : ' unread') + (isNew ? ' fresh' : '');
     state.known.add(m.id);
-    return el('button', { type: 'button', class: cls, onclick: () => openMessage(m) },
+    const row = el('button', { type: 'button', class: cls, onclick: () => openMessage(m) },
       el('span', { class: 'avatar', text: (m.from.address[0] || '?').toUpperCase() }),
       el('span', { class: 'who', text: m.from.address }),
       el('small', { class: 'muted', text: date(m.createdAt) }),
       el('strong', { text: m.subject || '(sem assunto)' }),
       el('span', { class: 'muted intro', text: m.intro || '' }));
+    if (isNew) row.style.setProperty('--i', String(Math.min(enter++, 8))); // CSSOM não é bloqueado pela CSP
+    return row;
   }));
   list.children[focused]?.focus();
 }
@@ -431,7 +444,7 @@ async function openMessage(m) {
   const spamLabel = () => { $('mSpam').textContent = folderOf(m) === 'spam' ? 'Não é spam' : 'Marcar como spam'; };
   spamLabel();
   $('mSpam').onclick = () => {
-    store.set('flashmail:senders', JSON.stringify({ ...senderRules(), [m.from.address]: folderOf(m) === 'spam' ? 'inbox' : 'spam' }));
+    store.set(K.senders, JSON.stringify({ ...senderRules(), [m.from.address]: folderOf(m) === 'spam' ? 'inbox' : 'spam' }));
     spamLabel();
     renderList();
   };
@@ -484,12 +497,12 @@ async function deleteMessage(id, messageId) {
 
 /* ---------- início ---------- */
 function themeButton() {
-  $('theme').replaceChildren(icon(document.documentElement.dataset.theme === 'oled' ? 'sun' : 'moon'));
+  $('theme').replaceChildren(icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'));
 }
 document.querySelectorAll('[data-icon]').forEach(n => n.prepend(icon(n.dataset.icon)));
 themeButton();
 $('theme').onclick = () => {
-  const next = document.documentElement.dataset.theme === 'oled' ? 'papel' : 'oled';
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
   store.set(K.theme, next);
   themeButton();
@@ -516,7 +529,9 @@ function route() {
   const app = location.hash === '#app';
   $('home').hidden = app;
   $('app').hidden = !app;
-  if (location.hash === '#sobre') $('sobre').scrollIntoView(); else scrollTo(0, 0);
+  document.body.dataset.view = app ? 'app' : 'home';
+  const target = !app && location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null;
+  if (target) target.scrollIntoView(); else scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
 const reveal = new IntersectionObserver(entries => entries.forEach(e => {

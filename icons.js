@@ -3,14 +3,19 @@
 // A CSP em <meta> ignora frame-ancestors, então a proteção é feita aqui.
 if (window.top !== window.self) {
   document.documentElement.hidden = true;
-  throw new Error('FlashMail não pode ser exibido em frame');
+  throw new Error('Unknown Mail não pode ser exibido em frame');
 }
 
 (function () {
   let saved = null;
-  try { saved = localStorage.getItem('flashmail:theme'); } catch (e) { /* storage indisponível */ }
+  try { saved = localStorage.getItem('voltz:theme') || localStorage.getItem('flashmail:theme'); } catch (e) { /* storage indisponível */ }
+  // Migra os nomes antigos dos temas.
+  if (saved === 'oled') saved = 'dark';
+  if (saved === 'papel') saved = 'light';
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-  document.documentElement.dataset.theme = saved || (dark ? 'oled' : 'papel');
+  const root = document.documentElement;
+  root.dataset.theme = saved === 'light' || saved === 'dark' ? saved : (dark ? 'dark' : 'light');
+  root.classList.add('js'); // libera as animações de entrada (sem JS, tudo fica visível)
 })();
 
 const ICONS = {
@@ -18,6 +23,7 @@ const ICONS = {
   shield: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z M12 8v5 M12 16v.5',
   tag: 'M3 12V4h8l10 10-7 7z M7.5 8h.5',
   key: 'M14 10a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M13 13l7 7 M17 17l2-2',
+  unknown: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M9.5 9.5a2.6 2.6 0 1 1 4 2.2c-1 .6-1.5 1.1-1.5 2.1 M12 17v.5',
   bolt: 'M13 2 4 14h7l-1 8 10-13h-7z',
   copy: 'M9 9h11v11H9z M5 15H4V4h11v1',
   check: 'M4 12l5 5L20 6',
@@ -29,7 +35,13 @@ const ICONS = {
   mail: 'M3 5h18v14H3z M3 6l9 7 9-7',
   refresh: 'M20 11a8 8 0 0 0-14-4L4 9 M4 4v5h5 M4 13a8 8 0 0 0 14 4l2-2 M20 20v-5h-5',
   x: 'M6 6l12 12 M18 6 6 18',
-  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M12 7v5l3 2'
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M12 7v5l3 2',
+  lock: 'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4',
+  phone: 'M7 2h10v20H7z M11 18h2',
+  userx: 'M15 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1 M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M17 8l4 4 M21 8l-4 4',
+  arrow: 'M5 12h14 M13 6l6 6-6 6',
+  chevron: 'M6 9l6 6 6-6',
+  sparkle: 'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6 6l2.5 2.5 M15.5 15.5 18 18 M18 6l-2.5 2.5 M8.5 15.5 6 18'
 };
 
 // Monta o SVG com createElementNS (sem innerHTML).
