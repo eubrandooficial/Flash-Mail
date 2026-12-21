@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src https://api.mail.tm; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src https://api.guerrillamail.com; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,10 +13,39 @@
 </head>
 <body>
 <header class="top">
-  <span class="logo" data-icon="bolt">FlashMail</span>
+  <a class="logo" href="#inicio" data-icon="bolt">FlashMail</a>
+  <a href="#sobre">Sobre</a>
   <span id="offline" class="error" hidden>sem conexão</span>
   <button id="theme" class="icon-btn" aria-label="Alternar tema"></button>
 </header>
+<section id="home">
+  <div class="hero">
+    <div>
+      <h1>Um e-mail na hora. Sua caixa real fica em paz.</h1>
+      <p>Crie um endereço temporário, receba o código de cadastro e siga em frente. Grátis e sem conta.</p>
+      <div class="row"><a class="cta" href="#app" data-icon="bolt">Começar agora</a><a href="#sobre">Como funciona</a></div>
+    </div>
+    <div class="demo" aria-hidden="true">
+      <p class="muted">Exemplo de caixa de entrada</p>
+      <div data-icon="mail">Confirme seu cadastro</div>
+      <div data-icon="clock">Seu código chegou</div>
+      <div data-icon="check">Bem-vindo ao grupo</div>
+    </div>
+  </div>
+  <div id="sobre" class="about">
+    <h2>Como funciona</h2>
+    <ol class="cards">
+      <li class="reveal"><h3>Gere</h3><p>Um toque cria um endereço. Você pode criar um a cada 10 minutos.</p></li>
+      <li class="reveal"><h3>Copie</h3><p>Cole o endereço no site em que está se cadastrando.</p></li>
+      <li class="reveal"><h3>Leia</h3><p>A mensagem aparece sozinha, em geral em poucos segundos.</p></li>
+    </ol>
+    <div class="reveal">
+      <h2>Antes de usar</h2>
+      <p>O FlashMail é um projeto entre amigos que usa o serviço Guerrilla Mail. As mensagens são apagadas depois de cerca de 1 hora. Quem souber o endereço consegue ler a caixa, então não use para banco, governo, recuperação de conta ou dados pessoais.</p>
+    </div>
+  </div>
+</section>
+<div id="app" hidden>
 <div class="layout">
   <aside>
     <div class="create">
@@ -25,14 +54,14 @@
     </div>
     <h2>Meus e-mails</h2>
     <ul id="accounts"></ul>
-    <label class="muted"><input type="checkbox" id="forget"> Esquecer senhas após revalidar</label>
   </aside>
   <main>
     <p id="notice" role="status" hidden></p>
     <div id="view"></div>
   </main>
 </div>
-<footer><a href="https://mail.tm" target="_blank" rel="noopener noreferrer">Serviço de e-mail: mail.tm</a></footer>
+</div>
+<footer><a href="https://www.guerrillamail.com" target="_blank" rel="noopener noreferrer">Serviço de e-mail: Guerrilla Mail</a></footer>
 <div id="modal" class="backdrop" hidden>
   <div class="panel" role="dialog" aria-modal="true" aria-labelledby="mSubject">
     <div class="row">

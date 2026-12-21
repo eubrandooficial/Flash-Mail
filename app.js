@@ -1,7 +1,7 @@
 'use strict';
 // Nenhum console.* neste arquivo: assim senha, token e respostas nunca vazam.
 
-const API = 'https://api.mail.tm';
+const API = 'https://api.guerrillamail.com/ajax.php';
 const K = { accounts: 'flashmail:accounts', active: 'flashmail:activeId', last: 'flashmail:lastCreation',
   theme: 'flashmail:theme', forget: 'flashmail:forget' };
 const COOLDOWN = 10 * 60 * 1000;
@@ -42,32 +42,30 @@ const store = {
 function accounts() {
   try {
     const list = JSON.parse(store.get(K.accounts) || '[]');
-    return Array.isArray(list) ? list.filter(a => a && a.id && a.address) : [];
+    return Array.isArray(list) ? list.filter(a => a && a.id && a.user && a.address) : [];
   } catch { return []; }
 }
 const saveAccounts = list => store.set(K.accounts, JSON.stringify(list));
 const getAccount = id => accounts().find(a => a.id === id);
 const patch = (id, changes) => saveAccounts(accounts().map(a => a.id === id ? { ...a, ...changes } : a));
 
-/* ---------- API ---------- */
+/* ---------- API (Guerrilla Mail) ---------- */
 class ApiError extends Error {
   constructor(status) { super('api'); this.status = status; } // 0 = rede ou timeout
 }
-async function api(path, { method = 'GET', body, token, signal } = {}) {
+// GET simples, sem cabeçalhos extras, para não exigir preflight de CORS.
+async function gm(params, signal) {
   const ctl = new AbortController();
   const abort = () => ctl.abort();
   if (signal?.aborted) abort();
   signal?.addEventListener('abort', abort);
   live.add(ctl);
   const timeout = setTimeout(abort, 10000);
-  const headers = { Accept: 'application/ld+json' };
-  if (body) headers['Content-Type'] = 'application/json';
-  if (token) headers.Authorization = 'Bearer ' + token;
   try {
-    const res = await fetch(API + path, { method, headers, body: body && JSON.stringify(body),
-      signal: ctl.signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
+    const res = await fetch(API + '?' + new URLSearchParams(params), { signal: ctl.signal,
+      credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
     if (!res.ok) throw new ApiError(res.status);
-    return res.status === 204 ? null : await res.json();
+    return await res.json();
   } catch (e) {
     if (signal?.aborted) throw new DOMException('cancelado', 'AbortError');
     throw e instanceof ApiError ? e : new ApiError(0);
@@ -78,28 +76,40 @@ async function api(path, { method = 'GET', body, token, signal } = {}) {
   }
 }
 
-// Faz login com a senha salva. Só marca "expirado" se o serviço recusar o login.
-async function login(id, signal) {
-  const acc = getAccount(id);
-  try {
-    if (!acc?.password) throw new ApiError(401);
-    const data = await api('/token', { method: 'POST', body: { address: acc.address, password: acc.password }, signal });
-    patch(id, { token: data.token, expired: false, ...(store.get(K.forget) === '1' && { password: undefined }) });
-    return data.token;
-  } catch (e) {
-    if (e.status === 401) patch(id, { expired: true, token: undefined });
-    throw e;
-  }
+// Abre uma sessão e aponta para a caixa do usuário. Devolve o sid_token.
+async function openBox(user, signal) {
+  const first = await gm({ f: 'get_email_address', lang: 'en' }, signal);
+  const set = await gm({ f: 'set_email_user', email_user: user, lang: 'en', sid_token: first.sid_token }, signal);
+  if (!String(set.email_addr).startsWith(user + '@')) throw new ApiError(0);
+  return set.sid_token || first.sid_token;
 }
 
-async function authed(id, path, opts = {}) {
-  const token = getAccount(id)?.token || await login(id, opts.signal);
-  try {
-    return await api(path, { ...opts, token });
-  } catch (e) {
-    if (e.status !== 401) throw e;
-    return api(path, { ...opts, token: await login(id, opts.signal) });
+// Os assuntos chegam com entidades HTML; aqui viram texto puro.
+const decode = v => new DOMParser().parseFromString(String(v || ''), 'text/html').documentElement.textContent;
+const convert = m => ({ id: String(m.mail_id), from: { address: decode(m.mail_from) }, subject: decode(m.mail_subject),
+  intro: decode(m.mail_excerpt), seen: Number(m.mail_read) === 1, createdAt: Number(m.mail_timestamp) * 1000 });
+
+async function authed(id, path, { method = 'GET', signal } = {}, retry = true) {
+  const acc = getAccount(id);
+  if (!acc) throw new ApiError(404);
+  let sid = acc.sid;
+  if (!sid) { sid = await openBox(acc.user, signal); patch(id, { sid }); }
+  const mail = decodeURIComponent(path.split('/')[2] || '');
+  const params = !mail ? { f: 'get_email_list', offset: 0 }
+    : method === 'DELETE' ? { f: 'del_email', 'email_ids[]': mail } : { f: 'fetch_email', email_id: mail };
+  const data = await gm({ ...params, sid_token: sid }, signal);
+  // Sessão vencida: a lista não vem ou vem de outra caixa. Abre de novo e repete uma vez.
+  const lost = !data || (!mail && (!Array.isArray(data.list) || (data.email && !data.email.startsWith(acc.user + '@'))))
+    || (mail && method === 'GET' && data.mail_body === undefined);
+  if (lost) {
+    if (!retry) throw new ApiError(0);
+    patch(id, { sid: undefined });
+    return authed(id, path, { method, signal }, false);
   }
+  if (!mail) return data.list.map(convert);
+  if (method === 'DELETE') return null;
+  const body = String(data.mail_body);
+  return /<[a-z!\/]/i.test(body) ? { html: [body] } : { html: [], text: decode(body) };
 }
 
 /* ---------- geração de credenciais ---------- */
@@ -110,13 +120,7 @@ function randomInt(max) {
   return buf[0] % max;
 }
 const randomString = (chars, n) => Array.from({ length: n }, () => chars[randomInt(chars.length)]).join('');
-const LOWER = 'abcdefghijklmnopqrstuvwxyz', DIGITS = '0123456789';
-function password() {
-  let p;
-  do { p = randomString(LOWER + LOWER.toUpperCase() + DIGITS, 24); }
-  while (!/[a-zA-Z]/.test(p) || !/\d/.test(p));
-  return p;
-}
+const CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
 /* ---------- criação e exclusão ---------- */
 const remaining = () => Math.max(0, Math.min(COOLDOWN, (Number(store.get(K.last)) || 0) + COOLDOWN - Date.now()));
@@ -132,26 +136,19 @@ function tick() {
   if (again) again.disabled = $('new').disabled;
 }
 
-async function create(replaceId) {
+async function create() {
   if (state.creating || remaining()) return;
   state.creating = true;
   tick();
   const run = async () => {
     if (remaining()) return; // outra aba criou enquanto esperávamos
-    const data = await api('/domains');
-    const list = Array.isArray(data) ? data : data['hydra:member'];
-    const domains = list.filter(d => d.isActive === true && !d.isPrivate).map(d => d.domain);
-    if (!domains.length) throw new ApiError(0);
-    const address = `flash${randomString(LOWER + DIGITS, 8)}@${domains[randomInt(domains.length)]}`;
-    if (!/^[a-z0-9]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/.test(address)) throw new ApiError(0);
-    const pass = password();
-    const made = await api('/accounts', { method: 'POST', body: { address, password: pass } });
+    const user = 'flash' + randomString(CHARS, 12); // longo, para ser difícil de adivinhar
+    const sid = await openBox(user);
     store.set(K.last, String(Date.now())); // só depois do sucesso
-    const others = accounts().filter(a => a.id !== replaceId);
-    saveAccounts([...others, { id: made.id, address, password: pass, createdAt: Date.now() }]);
-    try { await login(made.id); } catch { /* o polling tenta de novo */ }
-    select(made.id);
-    if (others.length >= 5) notify('Você já tem mais de 5 endereços. Que tal excluir os que não usa?');
+    const others = accounts();
+    saveAccounts([...others, { id: user, user, sid, address: user + '@sharklasers.com' }]);
+    select(user);
+    if (others.length >= 5) notify('Você já tem mais de 5 endereços. Que tal remover os que não usa?');
   };
   try {
     await (navigator.locks ? navigator.locks.request('flashmail-create', run) : run());
@@ -165,20 +162,13 @@ async function create(replaceId) {
 }
 
 async function removeAccount(id) {
-  const acc = getAccount(id); // cópia local só para pedir a exclusão
+  const acc = getAccount(id);
   const rest = accounts().filter(a => a.id !== id);
-  saveAccounts(rest); // sai do navegador imediatamente
+  saveAccounts(rest);
   if (state.active === id) select(rest[0]?.id || null); else render();
-  if (!acc || acc.expired) return;
-  const path = '/accounts/' + encodeURIComponent(id), method = 'DELETE';
-  const relogin = async () => (await api('/token', { method: 'POST', body: { address: acc.address, password: acc.password } })).token;
-  try {
-    try { await api(path, { method, token: acc.token || await relogin() }); }
-    catch (e) {
-      if (e.status !== 401 || !acc.password) throw e;
-      await api(path, { method, token: await relogin() });
-    }
-  } catch { notify('Removido deste navegador, mas o serviço não confirmou a exclusão.'); }
+  if (!acc?.sid) return;
+  try { await gm({ f: 'forget_me', email_addr: acc.address, sid_token: acc.sid }); }
+  catch { /* já saiu do navegador; as mensagens expiram sozinhas */ }
 }
 
 /* ---------- troca de conta e polling ---------- */
@@ -264,7 +254,7 @@ function render() {
 
   if (state.confirming) {
     parts.push(el('div', { class: 'box', role: 'alertdialog' },
-      el('p', { text: 'Excluir este endereço e todas as mensagens? Não dá para desfazer.' }),
+      el('p', { text: 'Remover este endereço deste navegador? Não dá para desfazer.' }),
       el('div', { class: 'row' },
         btn('trash', 'Excluir endereço', () => removeAccount(acc.id), 'danger'),
         btn('back', 'Cancelar', () => { state.confirming = false; render(); }))));
@@ -457,8 +447,6 @@ $('theme').onclick = () => {
   store.set(K.theme, next);
   themeButton();
 };
-$('forget').checked = store.get(K.forget) === '1';
-$('forget').onchange = e => store.set(K.forget, e.target.checked ? '1' : '0');
 $('new').onclick = () => create();
 $('mClose').onclick = closeModal;
 $('modal').onclick = e => { if (e.target === $('modal')) closeModal(); };
@@ -476,20 +464,19 @@ addEventListener('storage', e => { // reflete mudanças feitas em outras abas
 });
 setInterval(tick, 1000);
 
-(async function start() {
-  const list = accounts();
-  const saved = store.get(K.active);
-  state.active = list.some(a => a.id === saved) ? saved : list[0]?.id || null;
-  state.ctl = new AbortController();
-  state.loading = true;
-  state.busy = true; // segura o polling até terminar a revalidação
-  const first = state.ctl;
-  render();
-  for (const a of list) {
-    if (!a.password) continue; // senha esquecida: segue com o token salvo
-    try { await login(a.id); } catch { /* rede: tenta de novo no polling; 401: já marcado */ }
-    renderSidebar();
-    await new Promise(r => setTimeout(r, 250));
-  }
-  if (state.ctl === first) { state.busy = false; render(); poll(); }
-})();
+// Tela inicial ou aplicativo, conforme o endereço (#app).
+function route() {
+  const app = location.hash === '#app';
+  $('home').hidden = app;
+  $('app').hidden = !app;
+  if (location.hash === '#sobre') $('sobre').scrollIntoView(); else scrollTo(0, 0);
+}
+addEventListener('hashchange', route);
+const reveal = new IntersectionObserver(entries => entries.forEach(e => {
+  if (e.isIntersecting) { e.target.classList.add('in'); reveal.unobserve(e.target); }
+}));
+document.querySelectorAll('.reveal').forEach(n => reveal.observe(n));
+route();
+
+const saved = store.get(K.active);
+select(accounts().some(a => a.id === saved) ? saved : accounts()[0]?.id || null);
